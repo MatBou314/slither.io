@@ -10,17 +10,17 @@ with sync_playwright() as p:
     print(page.title())
     page.get_by_role("textbox", name="Nickname").fill("MatBou")
     
-    play = page.get_by_role("play", exact=True)
+    play = page.locator("#playh")
     
     print("start")
     while True:
         if play.is_visible():
-            page.locator("#playh").click()
+            play.click()
         else:
             angle = random.uniform(0, 2 * math.pi)
             mx = 640 + math.sin(angle) * 50
             my = 360 + math.cos(angle) * 50
-            page.mouse.move(mx, my)
+            page.mouse.move(mx, my, steps=5)
         page.wait_for_timeout(1000)
 
     browser.close()
