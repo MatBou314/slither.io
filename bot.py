@@ -28,56 +28,106 @@ def proximity_score(f, infos):
 
   return dist_sq / (f["sz"] * f["sz"])
 
-def fearful_angle(infos):
-  if not infos:
-    return None 
-  sc = infos["sc"]
-  dangers = infos.get("dangers", [])
-  panic_zone = 0
-  closest_danger = {"dist_sq": 1}
-  if dangers:
-    panic_zone = 300000 * sc
-    closest_danger = min(dangers, key=lambda d: d["dist_sq"])
-    if (closest_danger["dist_sq"] < panic_zone):
-      return math.atan2(infos["y"] - closest_danger["y"],
-                        infos["x"] - closest_danger["x"])
-    elif infos["food"]:
-      closest = min(infos["food"], key=lambda f: proximity_score(f, infos))
-      return math.atan2(closest["y"] - infos["y"], closest["x"] - infos["x"])
+def defense(infos):
+    if not infos:
+        return None
+    sc = infos["sc"]
+    dangers = infos.get("dangers", [])
+    panic_zone = 0
+    closest_danger = {"dist_sq": 1}
+    if dangers:
+      panic_zone = 300000 * sc
+      closest_danger = min(dangers, key=lambda d: d["dist_sq"])
+      if (closest_danger["dist_sq"] < panic_zone):
+        #print("Defense Mode")
+        return math.atan2(infos["y"] - closest_danger["y"],
+                          infos["x"] - closest_danger["x"])
+    return None
+
+def dumb_angle(infos):
+  if infos["food"]:
+    closest = min(infos["food"], key=lambda f: proximity_score(f, infos))
+    return math.atan2(closest["y"] - infos["y"], closest["x"] - infos["x"])
+  
   return None
 
 def create_grid(infos):
     if not infos:
         return None
 
-    grid_size = 40 * infos["sc"]
+    x, y = infos["x"], infos["y"]
+    grid_size = 35 * infos["sc"]
     grid = {}
     
     for f in infos["food"]:
-        grid_x = int(f["x"] // grid_size)
-        grid_y = int(f["y"] // grid_size)
+        grid_x = int((f["x"] - x) // grid_size)
+        grid_y = int((f["y"] - y) // grid_size)
         if grid_x == 0 and grid_y == 0:
             continue
         if (grid_x, grid_y) not in grid:
-            grid[(grid_x, grid_y)] = f.sz
+            grid[(grid_x, grid_y)] = f["sz"]
         else:
-            grid[(grid_x, grid_y)] += f.sz
+            grid[(grid_x, grid_y)] += f["sz"]
 
     for d in infos["dangers"]:
-        grid_x = int(d["x"] // grid_size)
-        grid_y = int(d["y"] // grid_size)
-        if (grid_x, grid_y) not in grid:
-            grid[(grid_x, grid_y)] = -10000
-        else:
-            grid[(grid_x, grid_y)] -= 10000
+        grid_x = int((d["x"] - x) // grid_size)
+        grid_y = int((d["y"] - y) // grid_size)
+        grid[(grid_x, grid_y)] = -float("Inf")
             
     return grid
+
+
+dirs = [(1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1), (0, -1), (1, -1)]
+
+poss_dirs = {}
+for i in range(8):
+    d = dirs[i]
+    poss_dirs[d] = [dirs[(i - 1) % 8], d, dirs[(i + 1) % 8]]
     
+def best_path(grid, x, y, dir, depth, visits):
+    if depth == 0:
+        return 0, None
+    
+    gain = 0 if ((x, y) in visits or (x, y) not in grid) else grid[(x, y)]
+    n_visits = visits | {(x, y)}
+    
+    best_next = None
+    best_score = -float("Inf")
+    
+    for d in poss_dirs[dir]:
+        nx = x + d[0]
+        ny = y + d[1]
+        score, _ = best_path(grid, nx, ny, d, depth-1, n_visits)
+        
+        if score > best_score:
+            best_score = score
+            best_next = (nx, ny)
+    
+    return best_score + gain, best_next
+        
 
-def best_path(grid):
-    pass
+def best_angle(infos):
+    angle = defense(infos)
+    if angle:
+        return angle
+    grid = create_grid(infos)
+    dir = dirs[round(infos["ang"] / (math.pi / 4)) % 8]
+            
+    score, next_square = best_path(grid, 0, 0, dir, 8, {(0, 0)})
+            
+    angle = math.atan2(next_square[1], next_square[0])
+            
+    if angle is not None or score > 0:
+        return angle
+        
+    print("search failed")
+    angle = dumb_angle(infos)
+    if angle is not None:
+        return angle
+    print("No food found")
+    return random.uniform(0, 2 * math.pi)
 
-
+# sourcery skip: avoid-builtin-shadow
 with sync_playwright() as p:
     browser = p.chromium.launch(headless=False)
     page = browser.new_page(viewport={"width": 1280, "height": 720})
@@ -94,28 +144,22 @@ with sync_playwright() as p:
     
     while True:
         if play.is_visible():
-            #print("Play button found")
             last_score_box = page.locator("#lastscore")
             if last_score_box.is_visible():
                 result = last_score_box.inner_text()
                 print(result)
             page.wait_for_timeout(2000)
-            #print("Clicking play button...")
             play.click()
-            #print("waiting for game to start...")
             while play.is_visible():
                 page.wait_for_timeout(100)
-            #print("Game started!")
         else:
             infos = page.evaluate("window.getInfos()")
-            angle = fearful_angle(infos)
-            if angle is None:
-                print("No food found")
-                angle = random.uniform(0, 2 * math.pi)
+            
+            angle = best_angle(infos)
 
             mx = 640 + math.cos(angle) * 100
             my = 360 + math.sin(angle) * 100
             page.mouse.move(mx, my)
-        page.wait_for_timeout(40)
+        #page.wait_for_timeout(40)
 
     browser.close()
