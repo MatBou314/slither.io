@@ -5,8 +5,8 @@ import math
 import time
 
 
-GRID_SQ_FACTOR = 35
-DEPTH = 9
+GRID_SQ_FACTOR = 55
+DEPTH = 7
 GRID_SZ_FACTOR = (DEPTH + 1) * GRID_SQ_FACTOR
 FEAR_RATE = 1
 
@@ -36,22 +36,6 @@ def proximity_score(f, infos):
 
   return dist_sq / (f["sz"] * f["sz"])
 
-def defense(infos):
-    if not infos:
-        return None
-    sc = infos["sc"]
-    dangers = infos.get("bodies", [])
-    panic_zone = 0
-    closest_danger = {"dist_sq": 1}
-    if dangers:
-      panic_zone = 300000 * sc
-      closest_danger = min(dangers, key=lambda d: d["dist_sq"])
-      if (closest_danger["dist_sq"] < panic_zone):
-        #print("Defense Mode")
-        return math.atan2(infos["y"] - closest_danger["y"],
-                          infos["x"] - closest_danger["x"])
-    return None
-
 def dumb_angle(infos):
   if infos["food"]:
     closest = min(infos["food"], key=lambda f: proximity_score(f, infos))
@@ -60,45 +44,83 @@ def dumb_angle(infos):
   return None
 
 def create_grid(infos):
-  if not infos:
-      return None
+    if not infos:
+        return None
 
-  x, y = infos["x"], infos["y"]
-  grid_size = GRID_SQ_FACTOR * infos["sc"]
-  grid = {
-      (r, c): 0
-      for r, c in itertools.product(range(-DEPTH, DEPTH + 1), range(-DEPTH, DEPTH + 1))
-  }
-  obstacles = set()
-
-  for d in infos["bodies"]:
-      gx = round((d["x"] - x) / grid_size)
-      gy = round((d["y"] - y) / grid_size)
-      for dir in dirs:
-          obstacles.add((dir[0] + gx, dir[1] + gy))
-      obstacles.add((gx, gy))
+    x, y = infos["x"], infos["y"]
+    grid_size = GRID_SQ_FACTOR * infos["sc"]
+    grid = {
+        (r, c): 0
+        for r, c in itertools.product(range(-DEPTH, DEPTH + 1), range(-DEPTH, DEPTH + 1))
+    }
     
-  if (0, 0) in obstacles:
-    obstacles.remove((0, 0))
-  for f in infos["food"]:
-      gx = round((f["x"] - x) / grid_size)
-      gy = round((f["y"] - y) / grid_size)
-      if (gx, gy) in obstacles:
-          continue
-      if (gx, gy) not in grid:
-          grid[(gx, gy)] = f["sz"]
-      else:
-          grid[(gx, gy)] += f["sz"]
+    obstacles = set()
 
-  for h in infos["heads"]:
+    map_sz = infos["map_sz"]
+
+    margin = 1000 * infos["sc"]
+    margin_sq = (map_sz - margin) ** 2
+    death_sq = (map_sz - margin * 0.2) ** 2
     for s in grid:
-        dist = math.hypot(
-        h["x"] - (x + s[0] * grid_size), h["y"] - (y + s[1] * grid_size)
-    )
-        grid[s] += dist * FEAR_RATE * 0.25 / grid_size
+        dist = (x + grid_size * s[0] - map_sz) ** 2 + (y + grid_size * s[1] - map_sz) ** 2
+        if dist > death_sq:
+            obstacles.add(s)
+        elif dist > margin_sq:
+            grid[s] += (margin_sq - dist) / grid_size
+
+    for d in infos["bodies"]:
+        gx = round((d["x"] - x) / grid_size)
+        gy = round((d["y"] - y) / grid_size)
+        for dir in dirs:
+            obstacles.add((dir[0] + gx, dir[1] + gy))
+        obstacles.add((gx, gy))
+    
+    if (0, 0) in obstacles:
+        obstacles.remove((0, 0))
+    for f in infos["food"]:
+        gx = round((f["x"] - x) / grid_size)
+        gy = round((f["y"] - y) / grid_size)
+        if (gx, gy) in obstacles:
+            continue
+        if (gx, gy) not in grid:
+            grid[(gx, gy)] = f["sz"]
+        else:
+            grid[(gx, gy)] += f["sz"]
 
 
-  return grid, obstacles
+    my_sp = infos["sp"]
+    
+    danger_time = {}
+    for h in infos["heads"]:
+        for s in grid:
+            dist = math.hypot(
+            h["x"] - (x + s[0] * grid_size), h["y"] - (y + s[1] * grid_size)
+            )
+            grid[s] += 0.2 * dist * FEAR_RATE / grid_size
+        
+        
+        # ANTICIPATION
+        step_dist = (h["sp"] / my_sp) * grid_size
+        angle = h["ang"]
+        
+        angles = (angle - 0.35, angle, angle + 0.35)
+        
+        for ang in angles:
+        
+            for t in range(1, DEPTH + 1):
+                fx = h["x"] + math.cos(ang) * step_dist * t
+                fy = h["y"] + math.sin(ang) * step_dist * t
+                gx = round((fx - x) / grid_size)
+                gy = round((fy - y) / grid_size)
+
+                for ox, oy in ((0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)):
+                        cell = (gx + ox, gy + oy)
+                        if cell != (0, 0) and t < danger_time.get(cell, float("inf")):
+                            danger_time[cell] = t
+
+
+    return grid, obstacles, danger_time
+
 
 
 dirs = [(1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1), (0, -1), (1, -1)]
@@ -108,10 +130,14 @@ for i in range(8):
     d = dirs[i]
     poss_dirs[d] = [dirs[(i - 1) % 8], d, dirs[(i + 1) % 8]]
     
-def best_path(grid, obstacles, x, y, dir, depth, visits):
+def best_path(grid, obstacles, danger_time, x, y, dir, depth, visits):
     
     if (x, y) in obstacles:
-        return -4096 - depth, None
+        return -1000000000 - depth * 10000, None
+    
+    steps = DEPTH - depth
+    if (x, y) in danger_time and danger_time[(x, y)] <= steps:
+        return -1000000000 - depth * 10000, None
     
     gain = 0 if ((x, y) in visits or (x, y) not in grid) else grid[(x, y)]
     
@@ -126,7 +152,7 @@ def best_path(grid, obstacles, x, y, dir, depth, visits):
     for d in poss_dirs[dir]:
         nx = x + d[0]
         ny = y + d[1]
-        score, _ = best_path(grid, obstacles, nx, ny, d, depth-1, n_visits)
+        score, _ = best_path(grid, obstacles, danger_time, nx, ny, d, depth-1, n_visits)
         
         if score > best_score:
             best_score = score
@@ -135,15 +161,16 @@ def best_path(grid, obstacles, x, y, dir, depth, visits):
     return best_score + gain, best_next
         
 
-def best_angle(infos):
-    #angle = defense(infos)
+def best_angle(infos):  # sourcery skip: avoid-builtin-shadow
+    if not infos:
+        return random.uniform(0, 2 * math.pi)
     angle = False
     if angle:
         return angle
-    grid, obstacles = create_grid(infos)
+    grid, obstacles, danger_time = create_grid(infos)
     dir = dirs[round(infos["ang"] / (math.pi / 4)) % 8]
-            
-    score, next_square = best_path(grid, obstacles, 0, 0, dir, DEPTH, {(0, 0)})
+
+    score, next_square = best_path(grid, obstacles, danger_time, 0, 0, dir, DEPTH, {(0, 0)})
     
     if next_square:
         return math.atan2(next_square[1], next_square[0])
@@ -197,6 +224,9 @@ with sync_playwright() as p:
             #path_tot += 1
             
             #print(f"Infos: {info_time / info_tot:.3f}s, Path: {path_time / path_tot:.3f}s")
+            
+            diff = (angle - infos["ang"] + math.pi) % (2 * math.pi) - math.pi
+            angle = infos["ang"] + max(-math.pi / 2, min(math.pi / 2, diff * 2.0))
 
             mx = 640 + math.cos(angle) * 100
             my = 360 + math.sin(angle) * 100
