@@ -3,12 +3,17 @@ from playwright.sync_api import sync_playwright
 import random
 import math
 import time
+import multiprocessing
 
 
-GRID_SQ_FACTOR = 55
-DEPTH = 7
+
+
+GRID_SQ_FACTOR = 60
+DEPTH = 8
 GRID_SZ_FACTOR = (DEPTH + 1) * GRID_SQ_FACTOR
 FEAR_RATE = 1
+
+print(GRID_SZ_FACTOR, "pixels of range")
 
 
 def proximity_score(f, infos):
@@ -130,21 +135,29 @@ for i in range(8):
     d = dirs[i]
     poss_dirs[d] = [dirs[(i - 1) % 8], d, dirs[(i + 1) % 8]]
     
+    
 def best_path(grid, obstacles, danger_time, x, y, dir, depth, visits):
     
-    if (x, y) in obstacles:
+    
+    coord = (x, y)
+    if coord in obstacles:
         return -1000000000 - depth * 10000, None
     
     steps = DEPTH - depth
-    if (x, y) in danger_time and danger_time[(x, y)] <= steps:
-        return -1000000000 - depth * 10000, None
     
-    gain = 0 if ((x, y) in visits or (x, y) not in grid) else grid[(x, y)]
+    gain = 0
+    if coord in danger_time:
+        if danger_time[coord] <= steps:
+            return -1000000000 - depth * 10000, None
+        elif danger_time[(x, y)] > steps + 1:
+            gain += 10
+    
+    gain += 0 if (coord in visits or coord not in grid) else grid[coord]
     
     if depth == 0:
         return gain, None
     
-    n_visits = visits | {(x, y)}
+    n_visits = visits | {coord}
     
     best_next = None
     best_score = -float("Inf")
@@ -181,7 +194,6 @@ def best_angle(infos):  # sourcery skip: avoid-builtin-shadow
         return angle
     print("No food found")
     return random.uniform(0, 2 * math.pi)
-
 
 info_time = 0
 info_tot = 0
