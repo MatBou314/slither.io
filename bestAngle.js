@@ -1,6 +1,6 @@
 
 const GRID_SQ_FACTOR = 50
-const DEPTH = 9
+const DEPTH = 12
 const FEAR_RATE = 5
 const SECTORS = 16
 
@@ -9,6 +9,7 @@ const GRID_SZ_FACTOR = (DEPTH + 1) * GRID_SQ_FACTOR
 const LINE_SIZE = DEPTH * 2 + 1;
 const TOTAL_CELLS = LINE_SIZE * LINE_SIZE
 const centerIdx = LINE_SIZE * DEPTH + DEPTH
+
 
 console.log(GRID_SZ_FACTOR, "pixels of range")
 
@@ -80,10 +81,25 @@ function rootBestPath(dir) {
     return bestNext;
 }
 
+
+function markObstacles(x1, y1, x2, y2, radius) {
+    const minGx = Math.max(-DEPTH, Math.floor((Math.min(x1, x2) - radius) * invGridSize));
+    const maxGx = Math.min(DEPTH, Math.ceil((Math.max(x1, x2) + radius) * invGridSize));
+    const minGy = Math.max(-DEPTH, Math.floor((Math.min(y1, y2) - radius) * invGridSize));
+    const maxGy = Math.min(DEPTH, Math.ceil((Math.max(y1, y2) + radius) * invGridSize));
+}
+
 window.bestAngle = () => {
+    grid.fill(0);
+    obstacles.fill(0);
+    dangerTime.fill(Infinity);
+
     if (!window.slither) return null;
     const me = window.slither;
     const {xx: x, yy: y, sc, sp, ang} = me;
+
+    const gridSize = GRID_SQ_FACTOR * sc;
+    const invGridSize = 1 / gridSize;
 
     const reach = GRID_SZ_FACTOR * sc;
     const head_reach = sc * 1200
@@ -142,13 +158,6 @@ window.bestAngle = () => {
     // ========================================     CREATE GRID     ===========================================================
     // ========================================     -----------     ===========================================================
 
-    grid.fill(0);
-    obstacles.fill(0);
-    dangerTime.fill(Infinity);
-
-    const gridSize = GRID_SQ_FACTOR * sc;
-    const invGridSize = 1 / gridSize;
-
     const map_sz = window.grd;
     const margin = 500 * sc
     const marginZone = map_sz - margin
@@ -166,7 +175,7 @@ window.bestAngle = () => {
             if (dist > deathZone) obstacles[idx] = 1;
             else if (dist > marginZone) grid[idx] += 0.5 * (marginZone - dist) * invGridSize;
 
-            for (h of heads) {
+            for (const h of heads) {
                 const dist = Math.hypot(
                 h.x - (x + gx * gridSize), h.y - (y + gy * gridSize)
                 )
