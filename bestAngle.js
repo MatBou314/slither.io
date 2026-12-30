@@ -30,7 +30,7 @@ function getCtx() {
 getCtx()
 
 
-function drawDebug(me, obstacles, heads, dangersTime, bestDir, bestScore) {
+function drawDebug(me, obstacles, heads, dangerTime, bestDir, bestScore) {
     const c = getCtx();
     const w = canvas.width;
     const h = canvas.height;
@@ -49,12 +49,12 @@ function drawDebug(me, obstacles, heads, dangersTime, bestDir, bestScore) {
 
 
 
-            c.strokeStyle = "rgba(0, 0, 0, 1";
+            c.strokeStyle = "rgba(0, 0, 0, 1)";
             c.lineWidth = 2;
             c.strokeRect(px, py, cellPx, cellPx);
 
             if (obstacles[idx]) {
-                c.fillStyle = "rgba(255, 0, 0, 0.65";
+                c.fillStyle = "rgba(255, 0, 0, 0.65)";
                 c.fillRect(px, py, cellPx, cellPx);
             }
 
@@ -65,18 +65,16 @@ function drawDebug(me, obstacles, heads, dangersTime, bestDir, bestScore) {
                 c.fillStyle = `rgba(255, 165, 0, ${urgency * 0.1})`;
                 c.fillRect(px, py, cellPx, cellPx);
             }
-
-
-            if (bestDir !== null) {
-                const targetAng = bestDir * (Math.PI / 4);
-                c.strokeStyle = "#006eff";
-                c.lineWidth = 5;
-                c.beginPath();
-                c.moveTo(cx, cy);
-                c.lineTo(cx + Math.cos(targetAng) * 140, cy + Math.sin(targetAng) * 140);
-                c.stroke();
-            }
         }
+    }
+    if (bestDir !== null) {
+        const targetAng = bestDir * (Math.PI / 4);
+        c.strokeStyle = "#006eff";
+        c.lineWidth = 5;
+        c.beginPath();
+        c.moveTo(cx, cy);
+        c.lineTo(cx + Math.cos(targetAng) * 140, cy + Math.sin(targetAng) * 140);
+        c.stroke();
     }
 
 }
@@ -113,19 +111,6 @@ let invGridSize = 1 / GRID_SQ_FACTOR
 const grid = new Float32Array(TOTAL_CELLS);
 const obstacles = new Uint8Array(TOTAL_CELLS);
 const dangerTime = new Float32Array(TOTAL_CELLS);
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 
@@ -347,9 +332,10 @@ window.bestAngle = () => {
     // ========================================     -----------     ===========================================================
 
     const map_sz = window.grd;
+    const map_radius = window.flux_grd;
     const margin = 500 * sc
-    const marginZone = map_sz - margin
-    const deathZone = map_sz - margin * 0.2
+    const marginZone = map_radius - margin
+    const deathZone = map_radius - margin * 0.2
 
     // limits
     for (let gx = -DEPTH; gx <= DEPTH; gx++) {
